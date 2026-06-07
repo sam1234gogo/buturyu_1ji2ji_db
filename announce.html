@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>ピッキング アナウンス</title>
+  <style>
+    :root {
+      --ok:    #22c55e;
+      --alert: #ef4444;
+      --bg:    #0f172a;
+      --card:  #1e293b;
+      --text:  #f1f5f9;
+      --sub:   #94a3b8;
+      --border:#334155;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Helvetica Neue', Arial, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+    /* ── ナビ ── */
+    nav {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 24px; background: #0a0f1e; border-bottom: 1px solid #1e293b;
+    }
+    .nav-title { font-size: 15px; font-weight: 700; color: var(--text); margin-right: 8px; }
+    .nav-link { color: var(--sub); text-decoration: none; font-size: 13px; padding: 5px 12px; border-radius: 6px; transition: background .15s; }
+    .nav-link:hover { background: #1e293b; color: var(--text); }
+    .nav-link.active { background: #1e293b; color: #fff; font-weight: 600; }
+
+    /* ── 設定バー ── */
+    .settings {
+      background: var(--card); border-bottom: 1px solid var(--border);
+      padding: 10px 24px; display: flex; align-items: flex-end; gap: 20px; flex-wrap: wrap;
+    }
+    .set-group { display: flex; flex-direction: column; gap: 3px; }
+    .set-group label { font-size: 11px; color: var(--sub); text-transform: uppercase; letter-spacing: .06em; }
+    .set-select, .set-input {
+      background: #0f172a; border: 1.5px solid var(--border); color: var(--text);
+      border-radius: 6px; padding: 6px 10px; font-size: 13px; outline: none; transition: border-color .2s;
+    }
+    .set-select:focus, .set-input:focus { border-color: #6366f1; }
+    .set-input { width: 76px; text-align: center; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s infinite; margin-left: auto; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* ── メインレイアウト ── */
+    .main {
+      display: grid;
+      grid-template-columns: minmax(320px, 1.2fr) 1fr;
+      gap: 16px; padding: 16px 24px; align-items: start;
+    }
+    @media (max-width: 860px) { .main { grid-template-columns: 1fr; } }
+
+    /* ── アナウンスエリア ── */
+    .announce-wrap { display: flex; flex-direction: column; gap: 12px; }
+
+    .announce-area {
+      background: var(--card); border-radius: 14px;
+      padding: 28px 24px; min-height: 200px;
+      display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center;
+      border: 2px solid transparent; transition: border-color .4s;
+    }
+    .announce-area.ok     { border-color: #1e3a2f; }
+    .announce-area.ready  { border-color: #d97706; box-shadow: 0 0 0 0 rgba(217,119,6,0); animation: rflash 1.4s infinite; }
+    .announce-area.depart { border-color: var(--alert); animation: bflash 0.8s infinite; }
+    @keyframes rflash {
+      0%,100% { border-color: #d97706; box-shadow: 0 0 0 0 rgba(217,119,6,0); }
+      50%      { border-color: #fbbf24; box-shadow: 0 0 20px 4px rgba(217,119,6,.4); }
+    }
+    @keyframes bflash {
+      0%,100% { border-color: var(--alert); box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+      50%      { border-color: #ff8080;     box-shadow: 0 0 24px 6px rgba(239,68,68,.45); }
+    }
+
+    .ann-icon { font-size: 48px; margin-bottom: 8px; }
+    .ann-main { font-size: 26px; font-weight: 800; line-height: 1.3; }
+    .ann-next-rot { font-size: 52px; font-weight: 900; margin: 8px 0; }
+    .ann-sub  { font-size: 14px; color: var(--sub); margin-top: 8px; }
+    .ok     .ann-main { color: var(--ok); }
+    .ready  .ann-main { color: #fbbf24; }
+    .ready  .ann-next-rot { color: #fbbf24; }
+    .depart .ann-main { color: #fff; }
+    .depart .ann-next-rot { color: var(--alert); }
+
+    /* ── 現在ロットカード ── */
+    .cur-card {
+      background: var(--card); border-radius: 14px;
+      padding: 20px 24px; border: 1px solid var(--border);
+      display: grid; grid-template-columns: auto 1fr; gap: 0 20px; align-items: center;
+    }
+    .cur-rot-no {
+      font-size: 64px; font-weight: 900; line-height: 1;
+      background: linear-gradient(135deg, #6366f1, #22d3ee);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      grid-row: span 3;
+    }
+    .cur-label { font-size: 11px; color: var(--sub); text-transform: uppercase; letter-spacing: .06em; }
+
+    /* ★ 完了数 / 合計数 大表示 ★ */
+    .cur-count {
+      display: flex; align-items: baseline; gap: 6px;
+      font-size: 28px; font-weight: 800; line-height: 1.1;
+    }
+    .cur-count .done-num { color: var(--ok); }
+    .cur-count .sep      { color: var(--sub); font-size: 22px; font-weight: 400; }
+    .cur-count .total-num{ color: var(--sub); font-size: 20px; }
+    .cur-count .unit     { color: var(--sub); font-size: 13px; }
+
+    .cur-prog-wrap { background: #0f172a; border-radius: 999px; height: 8px; overflow: hidden; margin-top: 6px; }
+    .cur-prog-bar  { height: 100%; border-radius: 999px; transition: width .5s, background .3s; }
+
+    /* ── ロット一覧テーブル ── */
+    .lot-card {
+      background: var(--card); border-radius: 14px;
+      overflow: hidden; border: 1px solid var(--border);
+      max-height: calc(100vh - 180px); overflow-y: auto;
+    }
+    .lot-card-header {
+      position: sticky; top: 0;
+      background: #161f30; padding: 10px 16px;
+      font-size: 12px; color: var(--sub); text-transform: uppercase; letter-spacing: .06em;
+      border-bottom: 1px solid var(--border); z-index: 5;
+    }
+
+    .lot-row {
+      display: grid;
+      grid-template-columns: 52px 1fr 96px 64px;
+      align-items: center; gap: 0;
+      padding: 10px 16px; border-bottom: 1px solid #16202e;
+      transition: background .2s;
+    }
+    .lot-row:last-child { border-bottom: none; }
+    .lot-row.cur  { background: #1a2a1a; }
+    .lot-row.done { opacity: .55; }
+    .lot-row:hover { background: #1e2d40; }
+
+    .lot-no { font-size: 15px; font-weight: 800; color: var(--text); }
+    .lot-no .label { font-size: 9px; color: var(--sub); display: block; font-weight: 400; text-transform: uppercase; }
+
+    /* ★ 完了数 / 合計数 ★ */
+    .lot-count { text-align: center; }
+    .lot-count .done { font-size: 20px; font-weight: 800; color: var(--ok); line-height: 1; }
+    .lot-count .sep  { font-size: 13px; color: var(--sub); margin: 0 2px; }
+    .lot-count .tot  { font-size: 14px; color: var(--sub); font-weight: 600; }
+    .lot-count .unit { font-size: 10px; color: var(--sub); display: block; margin-top: 1px; }
+
+    .lot-prog { padding: 0 8px; }
+    .lot-prog-wrap { background: #0f172a; border-radius: 999px; height: 6px; overflow: hidden; }
+    .lot-prog-bar  { height: 100%; border-radius: 999px; transition: width .4s; }
+    .lot-pct { font-size: 11px; color: var(--sub); margin-top: 2px; text-align: center; }
+
+    .lot-status { text-align: right; }
+    .chip {
+      display: inline-block; padding: 3px 9px;
+      border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .chip-done    { background: #14532d; color: #86efac; }
+    .chip-depart  { background: #7f1d1d; color: #fca5a5; animation: badge-pulse .7s infinite; }
+    .chip-ready   { background: #78350f; color: #fde68a; animation: badge-pulse 1.2s infinite; }
+    .chip-current { background: #1e3a8a; color: #93c5fd; }
+    .chip-wait    { background: #1e293b; color: #64748b; }
+    @keyframes badge-pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+  </style>
+</head>
+<body>
+
+<nav>
+  <span class="nav-title">物流モニター</span>
+  <a href="/" class="nav-link">DBモニター</a>
+  <a href="/announce" class="nav-link active">アナウンス</a>
+  <div class="live-dot" style="margin-left:auto"></div>
+</nav>
+
+<!-- 設定バー -->
+<div class="settings">
+  <div class="set-group">
+    <label>日付</label>
+    <select id="sel-date" class="set-select">
+      <option value="">読み込み中...</option>
+    </select>
+  </div>
+  <div class="set-group">
+    <label>監視カラム</label>
+    <select id="sel-col" class="set-select">
+      <option value="">読み込み中...</option>
+    </select>
+  </div>
+  <div class="set-group">
+    <label>準備開始 閾値（残り個数）</label>
+    <input type="number" id="thr-ready" class="set-input" value="10" min="1" max="999"
+           title="この個数以下になったら「準備開始してください」を表示">
+  </div>
+  <div class="set-group">
+    <label>発車 閾値（残り個数）</label>
+    <input type="number" id="thr-depart" class="set-input" value="3" min="0" max="999"
+           title="この個数以下になったら「発車してください」を表示">
+  </div>
+</div>
+
+<!-- メイン -->
+<div class="main">
+
+  <!-- 左: アナウンス + 現在ロット -->
+  <div class="announce-wrap">
+
+    <!-- アナウンスエリア -->
+    <div class="announce-area ok" id="announce-area">
+      <div class="ann-icon" id="ann-icon">✅</div>
+      <div class="ann-main" id="ann-main">処理中</div>
+      <div class="ann-next-rot" id="ann-rot" style="display:none"></div>
+      <div class="ann-sub"  id="ann-sub">データ読み込み中...</div>
+    </div>
+
+    <!-- 現在ロット カード -->
+    <div class="cur-card">
+      <div class="cur-rot-no" id="cur-no">-</div>
+      <div class="cur-label">現在処理中 ロット No.</div>
+      <!-- ★完了数/合計数★ -->
+      <div class="cur-count" id="cur-count">
+        <span class="done-num" id="cur-done">-</span>
+        <span class="sep">個 完了</span>
+        <span class="sep">/</span>
+        <span class="total-num" id="cur-total">-</span>
+        <span class="unit">個中</span>
+      </div>
+      <div>
+        <div class="cur-prog-wrap">
+          <div class="cur-prog-bar" id="cur-prog" style="width:0%;background:var(--ok)"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- 右: ロット一覧 -->
+  <div class="lot-card">
+    <div class="lot-card-header" id="lot-header">ロット別 完了数 / 合計数</div>
+    <div id="lot-list"></div>
+  </div>
+
+</div>
+
+<script>
+  const LS_COL    = 'ann_col';
+  const LS_READY  = 'ann_thr_ready';
+  const LS_DEPART = 'ann_thr_depart';
+
+  const selDate   = document.getElementById('sel-date');
+  const selCol    = document.getElementById('sel-col');
+  const inputReady  = document.getElementById('thr-ready');
+  const inputDepart = document.getElementById('thr-depart');
+
+  if (localStorage.getItem(LS_READY))  inputReady.value  = localStorage.getItem(LS_READY);
+  if (localStorage.getItem(LS_DEPART)) inputDepart.value = localStorage.getItem(LS_DEPART);
+  inputReady.addEventListener('change',  () => localStorage.setItem(LS_READY,  inputReady.value));
+  inputDepart.addEventListener('change', () => localStorage.setItem(LS_DEPART, inputDepart.value));
+  selCol.addEventListener('change', () => localStorage.setItem(LS_COL, selCol.value));
+  selDate.addEventListener('change', fetchData);
+
+  let colsReady = false;
+
+  function initCols(fieldnames) {
+    if (colsReady) return;
+    const cols = fieldnames.filter(f => /^product_.*_result$/.test(f));
+    if (!cols.length) return;
+    selCol.innerHTML = '';
+    cols.forEach(c => {
+      const o = document.createElement('option');
+      o.value = c; o.textContent = c;
+      selCol.appendChild(o);
+    });
+    const saved = localStorage.getItem(LS_COL);
+    if (saved && cols.includes(saved)) selCol.value = saved;
+    colsReady = true;
+  }
+
+  // ── 起動設定から日付を初期化 ────────────────────────────────
+  async function initDates() {
+    try {
+      const [cfgRes, datesRes] = await Promise.all([
+        fetch('/api/config'), fetch('/api/dates')
+      ]);
+      const cfg    = await cfgRes.json();
+      const { dates } = await datesRes.json();
+
+      selDate.innerHTML = '';
+      dates.forEach(d => {
+        const o = document.createElement('option');
+        o.value = d; o.textContent = d;
+        selDate.appendChild(o);
+      });
+
+      // 起動設定の日付をデフォルトに
+      const defDate = cfg.default_date;
+      if (defDate && dates.includes(defDate)) selDate.value = defDate;
+      else if (dates.length) selDate.value = dates[0];
+    } catch(e) {}
+  }
+
+  // ── ロットグループ集計 ───────────────────────────────────────
+  function buildGroups(rows, col) {
+    const map = {};
+    rows.forEach(r => {
+      const rn = r['rot_No'];
+      if (!map[rn]) map[rn] = { rotNo: rn, total: 0, done: 0 };
+      map[rn].total++;
+      if (r[col] === '⚪︎') map[rn].done++;
+    });
+    return Object.values(map).sort((a, b) => parseInt(a.rotNo) - parseInt(b.rotNo));
+  }
+
+  // ── 描画 ────────────────────────────────────────────────────
+  function update({ fieldnames, rows }) {
+    initCols(fieldnames);
+
+    const col        = selCol.value;
+    const thrReady   = parseInt(inputReady.value)  || 10;
+    const thrDepart  = parseInt(inputDepart.value) || 3;
+    if (!col) return;
+
+    const groups  = buildGroups(rows, col);
+    const current = groups.find(g => g.done < g.total) || groups[groups.length - 1];
+    const curIdx  = groups.indexOf(current);
+    const next    = groups[curIdx + 1];
+    const allDone = groups.every(g => g.done === g.total);
+    const rem     = current ? current.total - current.done : 0;
+
+    // ── 状態判定 ──────────────────────────────────────────
+    // depart  : 残り ≤ 発車閾値（または完了して次がある）
+    // ready   : 発車閾値 < 残り ≤ 準備開始閾値
+    // ok      : 残り > 準備開始閾値
+    const isDepart = !allDone && next && rem <= thrDepart;
+    const isReady  = !allDone && next && !isDepart && rem <= thrReady;
+
+    // ── 現在ロットカード ──
+    if (current) {
+      const pct = Math.round(current.done / current.total * 100);
+      document.getElementById('cur-no').textContent    = current.rotNo;
+      document.getElementById('cur-done').textContent  = current.done;
+      document.getElementById('cur-total').textContent = current.total;
+      const bar = document.getElementById('cur-prog');
+      bar.style.width      = pct + '%';
+      bar.style.background = isDepart ? 'var(--alert)' : isReady ? '#d97706' : 'var(--ok)';
+    }
+
+    // ── アナウンスエリア ──
+    const area = document.getElementById('announce-area');
+    const icon = document.getElementById('ann-icon');
+    const main = document.getElementById('ann-main');
+    const rot  = document.getElementById('ann-rot');
+    const sub  = document.getElementById('ann-sub');
+
+    if (allDone) {
+      area.className    = 'announce-area ok';
+      icon.textContent  = '🎉';
+      main.textContent  = '全ロット 完了';
+      rot.style.display = 'none';
+      sub.textContent   = `合計 ${rows.length} 個の処理が完了しました`;
+
+    } else if (isDepart) {
+      area.className    = 'announce-area depart';
+      icon.textContent  = '🚨';
+      main.textContent  = '発車してください';
+      rot.style.display = 'block';
+      rot.textContent   = `ロット  ${next.rotNo}`;
+      sub.textContent   = `ロット ${current.rotNo} 残り ${rem} 個 — ロット ${next.rotNo} へ発車してください`;
+
+    } else if (isReady) {
+      area.className    = 'announce-area ready';
+      icon.textContent  = '⚠️';
+      main.textContent  = '準備開始してください';
+      rot.style.display = 'block';
+      rot.textContent   = `ロット  ${next.rotNo}`;
+      sub.textContent   = `ロット ${current.rotNo} 残り ${rem} 個 — ロット ${next.rotNo} の荷物をピッキングエリアへ`;
+
+    } else {
+      area.className    = 'announce-area ok';
+      icon.textContent  = '✅';
+      main.textContent  = '処理中';
+      rot.style.display = 'none';
+      sub.textContent   = current ? `ロット ${current.rotNo} — 残り ${rem} 個` : '';
+    }
+
+    // ── ロット一覧 ──
+    const date = selDate.value;
+    document.getElementById('lot-header').textContent =
+      `ロット別 完了数 / 合計数${date ? '  (' + date + ')' : ''}`;
+
+    const list = document.getElementById('lot-list');
+    list.innerHTML = '';
+
+    groups.forEach(g => {
+      const gRem   = g.total - g.done;
+      const pct    = Math.round(g.done / g.total * 100);
+      const isCur  = current && g.rotNo === current.rotNo;
+      const isDone = gRem === 0;
+      const gDepart = isCur && isDepart;
+      const gReady  = isCur && isReady;
+
+      let chipHtml;
+      if (isDone)        chipHtml = '<span class="chip chip-done">✓ 完了</span>';
+      else if (gDepart)  chipHtml = '<span class="chip chip-depart">🚨 発車</span>';
+      else if (gReady)   chipHtml = '<span class="chip chip-ready">⚠ 準備開始</span>';
+      else if (isCur)    chipHtml = '<span class="chip chip-current">▶ 処理中</span>';
+      else               chipHtml = '<span class="chip chip-wait">待機</span>';
+
+      const barColor = isDone    ? '#22c55e'
+                     : gDepart   ? '#ef4444'
+                     : gReady    ? '#d97706'
+                     : isCur     ? '#6366f1'
+                     : '#334155';
+
+      const div = document.createElement('div');
+      div.className = `lot-row ${isDone ? 'done' : isCur ? 'cur' : ''}`;
+      div.innerHTML = `
+        <div class="lot-no">
+          <span class="label">ロット</span>
+          ${g.rotNo}
+        </div>
+        <div class="lot-count">
+          <span class="done">${g.done}</span><span class="sep">/</span><span class="tot">${g.total}</span>
+          <span class="unit">個完了</span>
+        </div>
+        <div class="lot-prog">
+          <div class="lot-prog-wrap">
+            <div class="lot-prog-bar" style="width:${pct}%;background:${barColor}"></div>
+          </div>
+          <div class="lot-pct">${pct}%</div>
+        </div>
+        <div class="lot-status">${chipHtml}</div>
+      `;
+      list.appendChild(div);
+    });
+  }
+
+  async function fetchData() {
+    const date = selDate.value;
+    const url  = date ? `/api/csv?date=${date}` : '/api/csv';
+    try {
+      const res  = await fetch(url);
+      const data = await res.json();
+      update(data);
+    } catch(e) {}
+  }
+
+  async function init() {
+    await initDates();
+    await fetchData();
+  }
+
+  init();
+  setInterval(fetchData, 1000);
+</script>
+</body>
+</html>

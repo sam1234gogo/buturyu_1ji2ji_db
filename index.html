@@ -1,0 +1,509 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>物流DB モニター</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Helvetica Neue', Arial, sans-serif; background: #f0f2f5; color: #333; }
+
+    /* ── ナビ ── */
+    nav {
+      background: #0a0f1e;
+      padding: 10px 24px;
+      display: flex; gap: 10px; align-items: center;
+      border-bottom: 1px solid #1e293b;
+    }
+    .nav-title { font-size: 15px; font-weight: 700; color: #f1f5f9; margin-right: 8px; }
+    .nav-link {
+      color: #94a3b8; text-decoration: none; font-size: 13px;
+      padding: 5px 14px; border-radius: 6px; transition: background .15s, color .15s;
+    }
+    .nav-link:hover { background: #1e293b; color: #fff; }
+    .nav-link.active { background: #1e293b; color: #fff; font-weight: 600; }
+    .nav-announce-btn {
+      margin-left: auto;
+      display: inline-flex; align-items: center; gap: 6px;
+      background: linear-gradient(135deg, #7c3aed, #4f46e5);
+      color: #fff; text-decoration: none;
+      font-size: 13px; font-weight: 700;
+      padding: 7px 18px; border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(99,102,241,.4);
+      transition: opacity .15s, box-shadow .15s;
+    }
+    .nav-announce-btn:hover { opacity: .9; box-shadow: 0 4px 14px rgba(99,102,241,.55); }
+
+    /* ── ヘッダー ── */
+    header {
+      background: #1a1a2e; color: #fff;
+      padding: 12px 24px;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    }
+    header h1 { font-size: 15px; font-weight: 600; white-space: nowrap; }
+    .dot {
+      width: 9px; height: 9px; border-radius: 50%; background: #4ade80; flex-shrink: 0;
+      animation: pulse 1.2s infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    .prod-progress-area { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+    .prod-badge { background: #16213e; border-radius: 8px; padding: 5px 10px; font-size: 11px; min-width: 110px; }
+    .prod-badge-label { color: #94a3b8; margin-bottom: 2px; }
+    .prod-badge-nums  { color: #4ade80; font-weight: 700; font-size: 12px; }
+    .prod-mini-wrap { background: #0f172a; border-radius: 999px; height: 4px; margin-top: 3px; overflow: hidden; }
+    .prod-mini-bar  { height: 100%; border-radius: 999px; transition: width .4s; }
+
+    /* ── 日付選択バー ── */
+    .date-bar {
+      background: #fff; border-bottom: 1px solid #e5e7eb;
+      padding: 10px 24px;
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    }
+    .date-bar label { font-size: 13px; font-weight: 600; color: #374151; white-space: nowrap; }
+    .date-select {
+      padding: 6px 12px; border: 1.5px solid #d1d5db; border-radius: 6px;
+      font-size: 13px; background: #fff; color: #111; outline: none;
+      transition: border-color .2s; cursor: pointer;
+    }
+    .date-select:focus { border-color: #6366f1; }
+    .date-row-count { font-size: 12px; color: #6b7280; }
+
+    /* ── BC連番パネル ── */
+    .bc-panel {
+      background: #f8fafc; border-bottom: 1px solid #e5e7eb;
+      padding: 10px 24px;
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    .bc-panel label { font-size: 12px; font-weight: 600; color: #374151; }
+    .bc-group { display: flex; align-items: center; gap: 6px; }
+    .bc-group span { font-size: 12px; color: #6b7280; white-space: nowrap; }
+    .bc-input {
+      width: 88px; padding: 5px 10px;
+      border: 1.5px solid #d1d5db; border-radius: 6px;
+      font-size: 13px; text-align: center; outline: none; transition: border-color .2s;
+    }
+    .bc-input:focus  { border-color: #6366f1; }
+    .bc-input.filled { border-color: #4ade80; background: #f0fdf4; }
+    .bc-input:disabled { background: #f1f5f9; color: #9ca3af; cursor: not-allowed; }
+    .bc-save-btn {
+      padding: 6px 16px; background: #4f46e5; color: #fff;
+      border: none; border-radius: 6px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: background .2s;
+    }
+    .bc-save-btn:hover    { background: #4338ca; }
+    .bc-save-btn:disabled { background: #9ca3af; cursor: not-allowed; }
+    .bc-note { font-size: 11px; color: #9ca3af; font-style: italic; }
+    .bc-msg { font-size: 12px; padding: 3px 10px; border-radius: 999px; display: none; }
+    .bc-msg.ok  { display:inline; background:#dcfce7; color:#16a34a; }
+    .bc-msg.err { display:inline; background:#fee2e2; color:#dc2626; }
+    /* 共有更新通知 */
+    .bc-sync-notice {
+      font-size: 11px; padding: 3px 10px; border-radius: 999px;
+      background: #e0f2fe; color: #0369a1; display: none;
+    }
+    .bc-sync-notice.show { display: inline; animation: fadeout 2.5s forwards; }
+    @keyframes fadeout { 0%{opacity:1} 70%{opacity:1} 100%{opacity:0} }
+
+    /* ── テーブル ── */
+    .container { padding: 14px 24px; }
+    .table-wrap {
+      background: #fff; border-radius: 10px; overflow: auto;
+      max-height: calc(100vh - 260px);
+      box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    thead th {
+      position: sticky; top: 0;
+      background: #1a1a2e; color: #fff;
+      padding: 10px 12px; text-align: center; font-weight: 600; white-space: nowrap; z-index: 10;
+    }
+    tbody tr { border-bottom: 1px solid #f0f0f0; transition: background .25s; }
+    tbody tr:hover    { background: #f9fafb; }
+    tbody tr.all-done { background: #f0fdf4; }
+    tbody td { padding: 7px 12px; text-align: center; white-space: nowrap; }
+    .mark     { color: #16a34a; font-size: 15px; font-weight: 700; }
+    .rot-chip { display: inline-block; border-radius: 999px; padding: 1px 10px; font-size: 12px; font-weight: 600; }
+    tbody tr.rot-border td { border-top: 2px solid #c7d2fe; }
+    .bc-preview { color: #6366f1; font-style: italic; font-size: 12px; }
+    .bc-saved   { color: #0369a1; font-weight: 600; }
+    #msg        { text-align: center; padding: 40px; color: #888; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+<!-- ナビ -->
+<nav>
+  <span class="nav-title">物流モニター</span>
+  <a href="/" class="nav-link active">DBモニター</a>
+  <a href="/announce" class="nav-announce-btn">⚠ アナウンス画面</a>
+</nav>
+
+<!-- ヘッダー（per-product 進捗） -->
+<header>
+  <div class="dot"></div>
+  <h1>物流DB リアルタイムモニター</h1>
+  <div class="prod-progress-area" id="prod-progress-area"></div>
+</header>
+
+<!-- 日付選択バー -->
+<div class="date-bar">
+  <label>日付選択:</label>
+  <select id="date-select" class="date-select">
+    <option value="">全日付</option>
+  </select>
+  <span class="date-row-count" id="date-row-count"></span>
+</div>
+
+<!-- BC連番パネル -->
+<div class="bc-panel">
+  <label>BC連番 開始値（選択日付の1行目 → 後続行に+1ずつ）</label>
+  <div class="bc-group"><span>BC連番A:</span><input id="bc-a" class="bc-input" type="number" placeholder="例: 100" min="0"></div>
+  <div class="bc-group"><span>BC連番B:</span><input id="bc-b" class="bc-input" type="number" placeholder="例: 200" min="0"></div>
+  <div class="bc-group"><span>BC連番C:</span><input id="bc-c" class="bc-input" type="number" placeholder="例: 300" min="0"></div>
+  <button class="bc-save-btn" id="bc-save-btn" onclick="saveBC()">DBに保存</button>
+  <span class="bc-msg" id="bc-msg"></span>
+  <span class="bc-sync-notice" id="bc-sync-notice">他のユーザーが値を更新しました</span>
+  <span class="bc-note" id="bc-note"></span>
+</div>
+
+<div class="container">
+  <div class="table-wrap">
+    <table id="csv-table">
+      <thead id="thead"></thead>
+      <tbody id="tbody"><tr><td id="msg">データ読み込み中...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  const ROT_COLORS  = ["#e0e7ff","#fce7f3","#fef3c7","#dcfce7","#e0f2fe","#f3e8ff","#ffedd5","#f0fdf4","#fff1f2","#ecfeff","#fefce8"];
+  const PROD_COLORS = ["#4ade80","#60a5fa","#f472b6","#fb923c","#a78bfa"];
+  const BC_COLS     = ["BC連番A","BC連番B","BC連番C"];
+  const BC_INPUTS   = {"BC連番A":"bc-a","BC連番B":"bc-b","BC連番C":"bc-c"};
+
+  let latestRows       = [];
+  let latestFieldnames = [];
+  let prevDone         = 0;
+  let lastLoadedBC     = {"BC連番A":"","BC連番B":"","BC連番C":""};
+  let prevBCJson       = "{}";
+  let startupConfig    = {};   // サーバー起動時に設定された値
+
+  // ─── 日付セレクタ ───────────────────────────────────
+  const dateSelect = document.getElementById('date-select');
+
+  async function loadDates() {
+    try {
+      const res   = await fetch('/api/dates');
+      const { dates } = await res.json();
+      const current = dateSelect.value;
+      // 既存 option を全日付以外クリア
+      while (dateSelect.options.length > 1) dateSelect.remove(1);
+      dates.forEach(d => {
+        const opt = document.createElement('option');
+        opt.value = d; opt.textContent = d;
+        dateSelect.appendChild(opt);
+      });
+      // 以前選択していた日付があれば復元
+      if (current && [...dateSelect.options].some(o => o.value === current)) {
+        dateSelect.value = current;
+      } else if (dates.length) {
+        dateSelect.value = dates[0];   // デフォルトは最初の日付
+      }
+    } catch(e) {}
+  }
+
+  dateSelect.addEventListener('change', async () => {
+    updateBCPanelState();
+    await loadBCValues();
+    await fetchData();
+  });
+
+  function selectedDate() { return dateSelect.value || null; }
+
+  // ─── BC連番 サーバー共有 ─────────────────────────────
+  function updateBCPanelState() {
+    const hasDate = !!selectedDate();
+    BC_COLS.forEach(col => {
+      const el = document.getElementById(BC_INPUTS[col]);
+      el.disabled = !hasDate;
+    });
+    document.getElementById('bc-save-btn').disabled = !hasDate;
+    document.getElementById('bc-note').textContent =
+      hasDate ? '' : '日付を選択するとBC連番を設定できます';
+  }
+
+  async function loadBCValues() {
+    const date = selectedDate();
+    if (!date) { clearBCInputs(); return; }
+    try {
+      const res  = await fetch(`/api/bc?date=${date}`);
+      const vals = await res.json();
+      applyBCToInputs(vals);
+      lastLoadedBC = { ...vals };
+      prevBCJson   = JSON.stringify(vals);
+    } catch(e) {}
+  }
+
+  function applyBCToInputs(vals) {
+    BC_COLS.forEach(col => {
+      const el = document.getElementById(BC_INPUTS[col]);
+      if (!el || document.activeElement === el) return;  // フォーカス中は上書きしない
+      const v = vals[col] || '';
+      el.value = v;
+      el.classList.toggle('filled', v !== '');
+    });
+  }
+
+  function clearBCInputs() {
+    BC_COLS.forEach(col => {
+      const el = document.getElementById(BC_INPUTS[col]);
+      el.value = ''; el.classList.remove('filled');
+    });
+  }
+
+  // 3秒おきにBC値をポーリング → 他ユーザーの更新を反映
+  async function pollBC() {
+    const date = selectedDate();
+    if (!date) return;
+    try {
+      const res  = await fetch(`/api/bc?date=${date}`);
+      const vals = await res.json();
+      const j    = JSON.stringify(vals);
+      if (j !== prevBCJson) {
+        // 変化あり → フォーカス外の入力だけ更新
+        applyBCToInputs(vals);
+        lastLoadedBC = { ...vals };
+        prevBCJson   = j;
+        // 自分が保存した直後でなければ通知
+        const notice = document.getElementById('bc-sync-notice');
+        notice.className = 'bc-sync-notice';
+        void notice.offsetWidth;
+        notice.className = 'bc-sync-notice show';
+      }
+    } catch(e) {}
+  }
+
+  ["bc-a","bc-b","bc-c"].forEach(id => {
+    document.getElementById(id).addEventListener('input', () => {
+      const el = document.getElementById(id);
+      el.classList.toggle('filled', el.value !== '');
+      updateBCPreview();
+    });
+  });
+
+  function getBCInputValues() {
+    return {
+      "BC連番A": document.getElementById('bc-a').value,
+      "BC連番B": document.getElementById('bc-b').value,
+      "BC連番C": document.getElementById('bc-c').value,
+    };
+  }
+
+  function updateBCPreview() {
+    const inputs = getBCInputValues();
+    latestRows.forEach((row, i) => {
+      const tr = document.getElementById('row-' + i);
+      if (!tr) return;
+      BC_COLS.forEach(col => {
+        const j = latestFieldnames.indexOf(col);
+        if (j < 0) return;
+        const td = tr.children[j];
+        const v  = inputs[col];
+        if (v !== '') {
+          td.innerHTML = `<span class="bc-preview">${parseInt(v) + i}</span>`;
+        } else {
+          const saved = row[col] || '';
+          td.innerHTML = saved ? `<span class="bc-saved">${saved}</span>` : '';
+        }
+      });
+    });
+  }
+
+  async function saveBC() {
+    const inputs  = getBCInputValues();
+    const payload = { date: selectedDate() };
+    BC_COLS.forEach(col => {
+      const v = inputs[col];
+      if (v !== '') payload[col] = parseInt(v);
+      else          payload[col] = '';
+    });
+
+    const btn = document.getElementById('bc-save-btn');
+    btn.disabled = true;
+    try {
+      const res  = await fetch('/api/bc', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        showMsg('保存しました', true);
+        // 保存後に最新値を取得して prevBCJson を更新（自分の保存なので通知しない）
+        const res2 = await fetch(`/api/bc?date=${selectedDate()}`);
+        const vals = await res2.json();
+        lastLoadedBC = { ...vals };
+        prevBCJson   = JSON.stringify(vals);
+        await fetchData();
+      } else {
+        showMsg('保存に失敗しました', false);
+      }
+    } catch { showMsg('通信エラー', false); }
+    finally  { btn.disabled = !selectedDate(); }
+  }
+
+  function showMsg(text, ok) {
+    const el = document.getElementById('bc-msg');
+    el.textContent = text;
+    el.className   = 'bc-msg ' + (ok ? 'ok' : 'err');
+    setTimeout(() => { el.className = 'bc-msg'; }, 2500);
+  }
+
+  // ─── per-product 進捗バッジ ──────────────────────────
+  function updateProdProgress(rows, fieldnames) {
+    const cols = fieldnames.filter(f => /^product_.*_result$/.test(f));
+    const area = document.getElementById('prod-progress-area');
+    if (area.children.length !== cols.length) {
+      area.innerHTML = '';
+      cols.forEach((col, idx) => {
+        const color = PROD_COLORS[idx % PROD_COLORS.length];
+        area.innerHTML += `
+          <div class="prod-badge">
+            <div class="prod-badge-label">${col}</div>
+            <div class="prod-badge-nums" id="pb-nums-${idx}">0 / 0</div>
+            <div class="prod-mini-wrap">
+              <div class="prod-mini-bar" id="pb-bar-${idx}" style="width:0%;background:${color}"></div>
+            </div>
+          </div>`;
+      });
+    }
+    cols.forEach((col, idx) => {
+      const done  = rows.filter(r => r[col] === '⚪︎').length;
+      const total = rows.length;
+      const pct   = total ? Math.round(done / total * 100) : 0;
+      const n = document.getElementById(`pb-nums-${idx}`);
+      const b = document.getElementById(`pb-bar-${idx}`);
+      if (n) n.textContent = `${done} / ${total} (${pct}%)`;
+      if (b) b.style.width = pct + '%';
+    });
+  }
+
+  // ─── データ取得 ──────────────────────────────────────
+  async function fetchData() {
+    const date = selectedDate();
+    const url  = date ? `/api/csv?date=${date}` : '/api/csv';
+    try {
+      const res  = await fetch(url);
+      const data = await res.json();
+      latestRows       = data.rows;
+      latestFieldnames = data.fieldnames;
+      // 行数バッジ
+      const countEl = document.getElementById('date-row-count');
+      if (countEl) countEl.textContent = `${data.rows.length} 行`;
+      render(data);
+    } catch {
+      document.getElementById('tbody').innerHTML =
+        '<tr><td colspan="99" id="msg">サーバー接続待機中...</td></tr>';
+    }
+  }
+
+  // ─── テーブル描画 ────────────────────────────────────
+  function render({ fieldnames, rows }) {
+    updateProdProgress(rows, fieldnames);
+
+    // ヘッダー（初回のみ）
+    const thead = document.getElementById('thead');
+    if (!thead.children.length) {
+      const tr = document.createElement('tr');
+      fieldnames.forEach(f => {
+        const th = document.createElement('th');
+        th.textContent = f;
+        tr.appendChild(th);
+      });
+      thead.appendChild(tr);
+    }
+
+    // 行DOM生成（行数変化時のみ）
+    const tbody = document.getElementById('tbody');
+    if (tbody.children.length !== rows.length) {
+      tbody.innerHTML = '';
+      rows.forEach((_, i) => {
+        const tr = document.createElement('tr');
+        tr.id = 'row-' + i;
+        fieldnames.forEach(() => tr.appendChild(document.createElement('td')));
+        tbody.appendChild(tr);
+      });
+    }
+
+    const bcInputs = getBCInputValues();
+    let prevRot = null;
+
+    rows.forEach((row, i) => {
+      const tr = document.getElementById('row-' + i);
+      if (!tr) return;
+
+      const rotNo     = parseInt(row['rot_No']) || 1;
+      const rotChanged = prevRot !== null && rotNo !== prevRot;
+      prevRot = rotNo;
+
+      const prodCols = fieldnames.filter(f => /^product_.*_result$/.test(f));
+      const allDone  = prodCols.length > 0 && prodCols.every(c => row[c] === '⚪︎');
+
+      tr.className = allDone ? 'all-done' : '';
+      if (rotChanged) tr.classList.add('rot-border');
+
+      fieldnames.forEach((f, j) => {
+        const td  = tr.children[j];
+        const val = row[f] || '';
+
+        if (/^product_.*_result$/.test(f)) {
+          td.innerHTML = val ? `<span class="mark">${val}</span>` : '';
+        } else if (f === 'rot_No') {
+          const colorIdx = (rotNo - 1) % ROT_COLORS.length;
+          td.innerHTML = `<span class="rot-chip" style="background:${ROT_COLORS[colorIdx]}">${val}</span>`;
+        } else if (BC_COLS.includes(f)) {
+          const inputVal = bcInputs[f];
+          if (inputVal !== '') {
+            td.innerHTML = `<span class="bc-preview">${parseInt(inputVal) + i}</span>`;
+          } else {
+            td.innerHTML = val ? `<span class="bc-saved">${val}</span>` : '';
+          }
+        } else {
+          td.textContent = val;
+        }
+      });
+    });
+  }
+
+  // ─── 初期化 & ポーリング ─────────────────────────────
+  async function init() {
+    // 1) サーバー起動時設定を取得（デフォルト日付・BC初期値）
+    try {
+      const res = await fetch('/api/config');
+      startupConfig = await res.json();
+    } catch(e) {}
+
+    // 2) 日付一覧を取得してセレクタを構築
+    await loadDates();
+
+    // 3) 起動設定のデフォルト日付を選択状態にする
+    const defDate = startupConfig.default_date;
+    if (defDate && [...dateSelect.options].some(o => o.value === defDate)) {
+      dateSelect.value = defDate;
+    }
+
+    updateBCPanelState();
+
+    // 4) BC値をサーバーから取得（起動時入力値が反映されている）
+    await loadBCValues();
+
+    await fetchData();
+  }
+
+  init();
+  setInterval(fetchData, 1000);   // テーブル: 1秒
+  setInterval(pollBC,   3000);    // BC値共有: 3秒
+  setInterval(loadDates, 10000);  // 日付一覧: 10秒（新しい日付が追加された場合に反映）
+</script>
+</body>
+</html>
